@@ -21,6 +21,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ChecklistItem> ChecklistItems => Set<ChecklistItem>();
     public DbSet<CardComment> CardComments => Set<CardComment>();
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
+    public DbSet<DocumentFolder> DocumentFolders => Set<DocumentFolder>();
+    public DbSet<DocumentAsset> DocumentAssets => Set<DocumentAsset>();
     public DbSet<CardAttachment> CardAttachments => Set<CardAttachment>();
     public DbSet<CardActivity> CardActivities => Set<CardActivity>();
     public DbSet<CardLink> CardLinks => Set<CardLink>();
@@ -48,6 +50,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         modelBuilder.Entity<BoardLabel>().HasIndex(x => new { x.BoardId, x.Name }).IsUnique();
         modelBuilder.Entity<InventoryItem>().HasIndex(x => x.Sku).IsUnique();
         modelBuilder.Entity<InventoryItem>().HasIndex(x => x.AssetTag).IsUnique();
+        modelBuilder.Entity<DocumentFolder>().HasIndex(x => new { x.ParentId, x.Name }).IsUnique();
+        modelBuilder.Entity<DocumentFolder>().HasIndex(x => x.SystemKey);
         modelBuilder.Entity<RefreshToken>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<Project>().HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<ProjectMember>().HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
@@ -78,6 +82,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         modelBuilder.Entity<CardComment>().HasOne<Card>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<CardComment>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<StoredFile>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<DocumentFolder>().HasOne<DocumentFolder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<DocumentFolder>().HasOne<User>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<DocumentFolder>().HasOne<User>().WithMany().HasForeignKey(x => x.UpdatedById).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<DocumentAsset>().HasOne<DocumentFolder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<DocumentAsset>().HasOne<StoredFile>().WithMany().HasForeignKey(x => x.FileId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<DocumentAsset>().HasOne<User>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<DocumentAsset>().HasOne<User>().WithMany().HasForeignKey(x => x.UpdatedById).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<CardAttachment>().HasOne<Card>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<CardAttachment>().HasOne<StoredFile>().WithMany().HasForeignKey(x => x.FileId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<CardAttachment>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);

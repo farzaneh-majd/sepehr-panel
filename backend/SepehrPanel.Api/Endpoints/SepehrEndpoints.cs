@@ -22,6 +22,7 @@ public static class SepehrEndpoints
         MapCards(api);
         api.MapKanbanFeatures();
         api.MapInventory();
+        api.MapDocuments();
         MapTimeEntries(api);
     }
 

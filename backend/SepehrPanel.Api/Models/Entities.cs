@@ -198,6 +198,27 @@ public sealed class StoredFile : Entity
     public byte[] Data { get; set; } = [];
 }
 
+public sealed class DocumentFolder : Entity
+{
+    [MaxLength(160)] public string Name { get; set; } = "";
+    [MaxLength(80)] public string SystemKey { get; set; } = "general";
+    public int? ParentId { get; set; }
+    [MaxLength(30)] public string AccessRole { get; set; } = "all";
+    public int CreatedById { get; set; }
+    public int UpdatedById { get; set; }
+}
+
+public sealed class DocumentAsset : Entity
+{
+    public int FolderId { get; set; }
+    public int FileId { get; set; }
+    [MaxLength(260)] public string Name { get; set; } = "";
+    [MaxLength(2000)] public string? Description { get; set; }
+    public bool IsStarred { get; set; }
+    public int CreatedById { get; set; }
+    public int UpdatedById { get; set; }
+}
+
 public sealed class CardAttachment : Entity
 {
     public int CardId { get; set; }

@@ -15,6 +15,24 @@ Windows users can double-click `Start-Sepehr-Panel.bat` in the project folder. T
 
 Docker Desktop must be installed once on the computer. Normal launches and `docker compose down` preserve the local MySQL data. Never use `docker compose down -v` unless the database should be permanently removed.
 
+### Use one installation with the whole team
+
+Install and start Sepehr Panel on **one always-on Windows computer**. Other users do not need to clone the repository or run Docker. They open:
+
+```text
+http://SERVER-IP:WEB_PORT
+```
+
+For example, if the server address is `192.168.1.20` and `WEB_PORT=3000`, users open `http://192.168.1.20:3000`. Allow the selected web port through Windows Firewall and reserve the server address in the router/DHCP server so it does not change. All users then share the same API and persistent MySQL database while retaining their own accounts, roles, ownership, and activity history.
+
+`Start-Sepehr-Panel.bat` is the normal Docker launcher. Run it on the server computer; it pulls published images, preserves its private `.env`, preserves the database volume, and opens the local site. Do not copy `.env` or database snapshots into Git.
+
+### Portable Hyper-V VM
+
+The `ops` folder also contains the portable Hyper-V staging workflow used for this installation. After the VM has been built and deployed, use `Start-Sepehr-Portable.bat` for normal local starts. It starts `Sepehr-Panel-Server`, discovers its current address, waits for both the API and website, and opens the site.
+
+The builder and deployment scripts are administrative/setup tools, not daily launchers. The complete VM can later be exported from Hyper-V and imported on the final server; its virtual disk includes the persistent MySQL volume. After import, connect its network adapter to the server's external Hyper-V switch and assign or reserve a stable LAN address.
+
 Sepehr Panel is one portable repository containing:
 
 - Next.js 16 frontend
@@ -45,14 +63,16 @@ npm ci
 dotnet restore backend/SepehrPanel.Api/SepehrPanel.Api.csproj
 ```
 
-## Create or update the database migration
+## Database migrations
 
-Migration files are intentionally not generated automatically. Run this once from the repository root and commit the generated files:
+The required migration files are already committed. Docker automatically applies pending migrations when the API starts, so a normal installation on another system does not require the .NET SDK or a manual EF command.
+
+Only after a future backend model change requires a new migration, run these commands from the repository root:
 
 ```powershell
 dotnet tool restore
 docker compose up -d mysql
-dotnet tool run dotnet-ef migrations add KanbanEquipmentInventoryAudit --project backend/SepehrPanel.Api/SepehrPanel.Api.csproj --startup-project backend/SepehrPanel.Api/SepehrPanel.Api.csproj --output-dir Data/Migrations
+dotnet tool run dotnet-ef migrations add YourMigrationName --project backend/SepehrPanel.Api/SepehrPanel.Api.csproj --startup-project backend/SepehrPanel.Api/SepehrPanel.Api.csproj --output-dir Data/Migrations
 dotnet tool run dotnet-ef database update --project backend/SepehrPanel.Api/SepehrPanel.Api.csproj --startup-project backend/SepehrPanel.Api/SepehrPanel.Api.csproj
 ```
 
@@ -88,8 +108,9 @@ The initial accounts are seeded at startup. Their passwords come from `.env`:
 - `admin` / `SEED_ADMIN_PASSWORD`
 - `sepehr.one` / `SEED_USER_ONE_PASSWORD`
 - `sepehr.two` / `SEED_USER_TWO_PASSWORD`
+- the fourteen named team accounts / `SEED_TEAM_PASSWORD`
 
-Change all three passwords before a public deployment. The inventory seed data includes one record created by each standard user so attribution is immediately visible after login.
+Change all initial passwords before a public deployment. Team members can change their own username and password from their profile; those changes are stored in the shared database. The inventory seed data includes one record created by each standard user so attribution is immediately visible after login.
 
 ## Run without Docker
 

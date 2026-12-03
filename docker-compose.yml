@@ -15,7 +15,7 @@ services:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root_dev_password}"]
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 60
 
   api:
     image: ${DOCKERHUB_REPOSITORY:-farzanehmajd/sepehr-panel}:${API_IMAGE_TAG:-api-latest}

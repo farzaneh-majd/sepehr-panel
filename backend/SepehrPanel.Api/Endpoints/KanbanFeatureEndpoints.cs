@@ -448,8 +448,10 @@ public static class KanbanFeatureEndpoints
         db.StoredFiles.Add(file); await db.SaveChangesAsync(); return file;
     }
 
-    private static async Task<IResult> DownloadFile(int id, AppDbContext db)
+    private static async Task<IResult> DownloadFile(int id, HttpContext http, AppDbContext db)
     {
+        var document = await db.DocumentAssets.AsNoTracking().SingleOrDefaultAsync(x => x.FileId == id);
+        if (document is not null && !await DocumentEndpoints.CanAccessFolder(db, document.FolderId, http.User)) return Results.Forbid();
         var file = await db.StoredFiles.FindAsync(id); return file is null ? Results.NotFound() : Results.File(file.Data, file.ContentType, file.Name, enableRangeProcessing: true);
     }
 
