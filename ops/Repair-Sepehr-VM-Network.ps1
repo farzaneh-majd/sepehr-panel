@@ -134,32 +134,42 @@ $dnsYaml
 instance-id: sepehr-panel-network-repair-$stamp
 local-hostname: sepehr-panel
 "@
+    # A cloud-boothook is used deliberately here instead of the normal users
+    # cloud-config module.  Recovery can happen after the original cloud-init
+    # instance has partially completed, and the boothook runs early enough to
+    # restore the administrator account and SSH before later modules run.
     $userData = @"
-#cloud-config
-preserve_hostname: false
-ssh_deletekeys: false
-ssh_pwauth: false
-users:
-  - default
-  - name: sepehradmin
-    gecos: Sepehr Panel Administrator
-    groups: [adm, sudo]
-    sudo: ALL=(ALL) NOPASSWD:ALL
-    shell: /bin/bash
-    lock_passwd: true
-    ssh_authorized_keys:
-      - $sshPublicKey
-write_files:
-  - path: /etc/ssh/sshd_config.d/99-sepehr-panel.conf
-    owner: root:root
-    permissions: '0644'
-    content: |
-      PubkeyAuthentication yes
-      PasswordAuthentication no
-      KbdInteractiveAuthentication no
-runcmd:
-  - [systemctl, enable, ssh]
-  - [systemctl, restart, ssh]
+#cloud-boothook
+#!/bin/sh
+set -eu
+
+if ! id -u sepehradmin >/dev/null 2>&1; then
+    useradd --create-home --shell /bin/bash --groups adm,sudo sepehradmin
+fi
+
+install -d -m 0700 -o sepehradmin -g sepehradmin /home/sepehradmin/.ssh
+cat > /home/sepehradmin/.ssh/authorized_keys <<'SEPEHR_PUBLIC_KEY'
+$sshPublicKey
+SEPEHR_PUBLIC_KEY
+chown sepehradmin:sepehradmin /home/sepehradmin/.ssh/authorized_keys
+chmod 0600 /home/sepehradmin/.ssh/authorized_keys
+passwd --lock sepehradmin >/dev/null 2>&1 || true
+
+cat > /etc/sudoers.d/90-sepehradmin <<'SEPEHR_SUDOERS'
+sepehradmin ALL=(ALL) NOPASSWD:ALL
+SEPEHR_SUDOERS
+chmod 0440 /etc/sudoers.d/90-sepehradmin
+
+install -d -m 0755 /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/99-sepehr-panel.conf <<'SEPEHR_SSHD'
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+SEPEHR_SSHD
+
+systemctl enable ssh >/dev/null 2>&1 || true
+systemctl restart ssh >/dev/null 2>&1 || systemctl restart sshd >/dev/null 2>&1 || true
+touch /var/lib/cloud/sepehr-ssh-recovered
 "@
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [IO.File]::WriteAllText((Join-Path $seedRoot "network-config"), $networkConfig, $utf8NoBom)
@@ -183,13 +193,20 @@ Start-VM -Name $VmName | Out-Null
 
 $sshReady = $false
 for ($attempt = 1; $attempt -le 120; $attempt++) {
-    if (Test-NetConnection -ComputerName $VmPrivateAddress -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue) {
+    $sshProbe = & ssh.exe -i $sshPrivateKey `
+        -o BatchMode=yes `
+        -o StrictHostKeyChecking=no `
+        -o UserKnownHostsFile=NUL `
+        -o ConnectTimeout=5 `
+        "sepehradmin@$VmPrivateAddress" `
+        "test -f /var/lib/cloud/sepehr-ssh-recovered && echo SEPEHR_SSH_READY" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $sshProbe -contains "SEPEHR_SSH_READY") {
         $sshReady = $true
         break
     }
     Start-Sleep -Seconds 5
 }
-if (-not $sshReady) { throw "The VM was assigned $VmPrivateAddress, but SSH did not become ready within ten minutes." }
+if (-not $sshReady) { throw "The VM was assigned $VmPrivateAddress, but key-authenticated SSH did not become ready within ten minutes." }
 
 Write-Host "VM networking and SSH are ready at $VmPrivateAddress." -ForegroundColor Green
 Write-Host "After deployment, team access will be: http://$env:COMPUTERNAME`:3000" -ForegroundColor Green
