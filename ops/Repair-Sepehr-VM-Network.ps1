@@ -65,7 +65,13 @@ $formattedMac = (($vmAdapter.MacAddress -split '(.{2})' | Where-Object { $_ }) -
 
 if ($vm.State -ne "Off") {
     Write-Host "Stopping the VM so its configuration disk can be updated..." -ForegroundColor Cyan
-    Stop-VM -Name $VmName -Force
+    try {
+        Stop-VM -Name $VmName -Force -ErrorAction Stop
+    } catch {
+        Write-Host "The guest did not respond to a graceful shutdown. Hyper-V will now power off only this VM." -ForegroundColor Yellow
+        Write-Host "The physical drives and the VM's application disk will not be formatted or repartitioned." -ForegroundColor Green
+        Stop-VM -Name $VmName -TurnOff -Force -ErrorAction Stop
+    }
     $stopDeadline = (Get-Date).AddMinutes(2)
     do {
         Start-Sleep -Seconds 2
