@@ -1,10 +1,35 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [string]$VmName = "Sepehr-Panel-Server"
+    [string]$VmName = "Sepehr-Panel-Server",
+    [string]$RootPath = "D:\Hyper-V"
 )
 
 $ErrorActionPreference = "Stop"
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$deployScript = Join-Path $PSScriptRoot "Deploy-Sepehr-To-VM.ps1"
+$sshKey = Join-Path $env:USERPROFILE ".ssh\sepehr_panel_ed25519"
+$localVersion = (& git.exe -C $repoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
+if ($localVersion) { $localVersion = $localVersion.Trim() }
+
+function Test-SepehrReady([string]$Address) {
+    try {
+        $webResponse = Invoke-WebRequest -UseBasicParsing -Uri "http://${Address}:3000" -TimeoutSec 5
+        $apiResponse = Invoke-WebRequest -UseBasicParsing -Uri "http://${Address}:5000/health" -TimeoutSec 5
+        return ($webResponse.StatusCode -ge 200 -and $webResponse.StatusCode -lt 500 -and $apiResponse.StatusCode -eq 200)
+    } catch {
+        return $false
+    }
+}
+
+function Get-DeployedVersion([string]$Address) {
+    if (-not (Test-Path -LiteralPath $sshKey)) { return $null }
+    try {
+        $value = & ssh.exe -i $sshKey -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "sepehradmin@$Address" "cat /opt/sepehr-panel/.sepehr-deployment-version 2>/dev/null || true" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $value) { return ($value | Select-Object -First 1).Trim() }
+    } catch {}
+    return $null
+}
 
 Write-Host "Starting Sepehr Panel..." -ForegroundColor Cyan
 $vm = Get-VM -Name $VmName -ErrorAction Stop
@@ -15,6 +40,7 @@ if ($vm.State -ne "Running") {
 $deadline = (Get-Date).AddMinutes(10)
 $ipAddress = $null
 $webUrl = $null
+$sshReadySince = $null
 do {
     $adapter = Get-VMNetworkAdapter -VMName $VmName
     $ipAddress = $adapter.IPAddresses |
@@ -30,17 +56,37 @@ do {
 
     if ($ipAddress) {
         $webUrl = "http://${ipAddress}:3000"
-        $apiUrl = "http://${ipAddress}:5000/health"
-        try {
-            $webResponse = Invoke-WebRequest -UseBasicParsing -Uri $webUrl -TimeoutSec 5
-            $apiResponse = Invoke-WebRequest -UseBasicParsing -Uri $apiUrl -TimeoutSec 5
-            if ($webResponse.StatusCode -ge 200 -and $webResponse.StatusCode -lt 500 -and $apiResponse.StatusCode -eq 200) {
+        if (Test-SepehrReady -Address $ipAddress) {
+            if (-not $localVersion -or -not (Test-Path -LiteralPath $sshKey)) {
                 Write-Host "Sepehr Panel is ready: $webUrl" -ForegroundColor Green
                 Start-Process $webUrl
                 exit 0
             }
-        } catch {
-            # Ubuntu and the containers may still be starting.
+
+            $deployedVersion = Get-DeployedVersion -Address $ipAddress
+            if ($deployedVersion -eq $localVersion) {
+                Write-Host "Sepehr Panel is ready: $webUrl" -ForegroundColor Green
+                Start-Process $webUrl
+                exit 0
+            }
+
+            Write-Host "`nA newer application version is available. Updating the VM..." -ForegroundColor Cyan
+            & $deployScript -VmName $VmName -VmIp $ipAddress -RootPath $RootPath
+            if (Test-SepehrReady -Address $ipAddress) { exit 0 }
+            throw "The application update did not become healthy. Review the newest deployment log in $RootPath\Logs."
+        }
+
+        $sshReady = Test-NetConnection -ComputerName $ipAddress -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue
+        if ($sshReady) {
+            if (-not $sshReadySince) { $sshReadySince = Get-Date }
+            if ((Get-Date) -ge $sshReadySince.AddSeconds(30)) {
+                Write-Host "`nThe application is not installed or is unhealthy. Deploying it now..." -ForegroundColor Cyan
+                & $deployScript -VmName $VmName -VmIp $ipAddress -RootPath $RootPath
+                if (Test-SepehrReady -Address $ipAddress) { exit 0 }
+                throw "Automatic deployment did not become healthy. Review the newest deployment log in $RootPath\Logs."
+            }
+        } else {
+            $sshReadySince = $null
         }
     }
 

@@ -186,6 +186,15 @@ exit /b 1
 :start_portable_stack
 echo [MODE] The portable Sepehr Panel Hyper-V server was found.
 echo        Starting the VM, database, backend, and website...
+if "%SKIP_UPDATE%"=="1" goto :launch_portable_stack
+where git >nul 2>&1
+if errorlevel 1 goto :launch_portable_stack
+if not exist ".git" goto :launch_portable_stack
+echo        Checking GitHub for application updates...
+git pull --ff-only
+if errorlevel 1 echo [WARNING] Git update was not applied. Continuing with the current files.
+
+:launch_portable_stack
 call "%SEPEHR_PROJECT_DIR%Start-Sepehr-Portable.bat"
 exit /b %ERRORLEVEL%
 

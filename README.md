@@ -5,6 +5,7 @@
 Windows users can double-click `Start-Sepehr-Panel.bat` in the project folder. The launcher:
 
 - automatically starts the complete portable Hyper-V server when `Sepehr-Panel-Server` is installed, otherwise uses Docker;
+- automatically deploys or repairs Sepehr Panel inside a newly built portable VM and updates it when the Git version changes;
 - starts Docker Desktop when necessary;
 - creates a private `.env` configuration on the first run without overwriting an existing one;
 - automatically selects and remembers a free web port when the configured port is occupied;

@@ -18,6 +18,9 @@ $archivePath = Join-Path $tempRoot "sepehr-panel-$stamp.tar.gz"
 $sshKey = Join-Path $env:USERPROFILE ".ssh\sepehr_panel_ed25519"
 $remoteArchive = "/tmp/sepehr-panel-$stamp.tar.gz"
 $transcriptStarted = $false
+$deploymentVersion = (& git.exe -C $repoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
+if (-not $deploymentVersion) { $deploymentVersion = $stamp }
+$deploymentVersion = $deploymentVersion.Trim()
 
 New-Item -ItemType Directory -Force -Path $logRoot, $tempRoot | Out-Null
 Start-Transcript -Path $logPath -Force | Out-Null
@@ -140,9 +143,10 @@ if [ "$ready" -ne 1 ]; then
   exit 1
 fi
 
+printf '%s\n' '__DEPLOYMENT_VERSION__' > /opt/sepehr-panel/.sepehr-deployment-version
 echo 'SEPEHR_DEPLOYMENT_READY'
 '@
-$remoteScript = $remoteScript.Replace('__REMOTE_ARCHIVE__', $remoteArchive).Replace('__VM_IP__', $VmIp)
+$remoteScript = $remoteScript.Replace('__REMOTE_ARCHIVE__', $remoteArchive).Replace('__VM_IP__', $VmIp).Replace('__DEPLOYMENT_VERSION__', $deploymentVersion)
 Invoke-Ssh $remoteScript
 
 Write-Step "Verifying the application from Windows"
