@@ -29,17 +29,26 @@ set "APP_URL=http://localhost:3000"
 set "WEB_PORT=3000"
 set "NO_BROWSER=0"
 set "SKIP_UPDATE=0"
+set "FORCE_DOCKER=0"
 
-if /I "%~1"=="--no-browser" set "NO_BROWSER=1"
-if /I "%~1"=="--skip-update" set "SKIP_UPDATE=1"
-if /I "%~2"=="--no-browser" set "NO_BROWSER=1"
-if /I "%~2"=="--skip-update" set "SKIP_UPDATE=1"
+for %%A in (%*) do (
+    if /I "%%~A"=="--no-browser" set "NO_BROWSER=1"
+    if /I "%%~A"=="--skip-update" set "SKIP_UPDATE=1"
+    if /I "%%~A"=="--docker" set "FORCE_DOCKER=1"
+)
 
 echo.
 echo ============================================================
 echo                 Starting Sepehr Panel
 echo ============================================================
 echo.
+
+if "%FORCE_DOCKER%"=="1" goto :start_docker_stack
+call :portable_vm_exists
+if not errorlevel 1 goto :start_portable_stack
+
+:start_docker_stack
+echo [MODE] Starting the complete Docker server stack.
 
 where docker >nul 2>&1
 if errorlevel 1 (
@@ -113,10 +122,16 @@ if errorlevel 1 (
 echo [5/6] Starting the database, backend, and website...
 docker compose up -d --no-build --pull never
 if errorlevel 1 (
-    echo [ERROR] Sepehr Panel could not be started.
     echo.
-    docker compose ps
-    goto :failed
+    echo [INFO] A required image is not cached. Building the complete stack locally...
+    docker compose up -d --build
+    if errorlevel 1 (
+        echo [ERROR] Sepehr Panel could not be started.
+        echo.
+        docker compose ps
+        docker compose logs --tail=100
+        goto :failed
+    )
 )
 
 echo [6/6] Waiting for Sepehr Panel to become ready...
@@ -132,6 +147,10 @@ echo ============================================================
 echo Sepehr Panel is ready: %APP_URL%
 echo Your data is stored in the persistent local MySQL volume.
 echo ============================================================
+echo.
+docker compose ps
+echo.
+echo Team access on this network: http://%COMPUTERNAME%:%WEB_PORT%
 echo.
 
 if "%NO_BROWSER%"=="1" goto :success
@@ -163,6 +182,17 @@ echo Startup was not completed. The database volume was not deleted.
 echo Press any key to close this window.
 pause >nul
 exit /b 1
+
+:start_portable_stack
+echo [MODE] The portable Sepehr Panel Hyper-V server was found.
+echo        Starting the VM, database, backend, and website...
+call "%SEPEHR_PROJECT_DIR%Start-Sepehr-Portable.bat"
+exit /b %ERRORLEVEL%
+
+:portable_vm_exists
+if exist "D:\Hyper-V\Virtual Hard Disks\Sepehr-Panel-Server.vhdx" exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { if (Get-Command Get-VM -ErrorAction SilentlyContinue) { if (Get-VM -Name 'Sepehr-Panel-Server' -ErrorAction SilentlyContinue) { exit 0 } } } catch {}; exit 1" >nul 2>&1
+exit /b %ERRORLEVEL%
 
 :ensure_web_port
 set "WEB_CONTAINER_RUNNING="

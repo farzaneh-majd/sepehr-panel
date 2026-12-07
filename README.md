@@ -4,14 +4,18 @@
 
 Windows users can double-click `Start-Sepehr-Panel.bat` in the project folder. The launcher:
 
+- automatically starts the complete portable Hyper-V server when `Sepehr-Panel-Server` is installed, otherwise uses Docker;
 - starts Docker Desktop when necessary;
 - creates a private `.env` configuration on the first run without overwriting an existing one;
 - automatically selects and remembers a free web port when the configured port is occupied;
 - checks GitHub for updates when Git is available;
 - treats image-update errors as non-blocking and starts locally cached images immediately;
 - pulls and starts MySQL, the backend API, and the web application;
+- builds the complete stack locally when published images are temporarily unavailable and no cached copy exists;
 - waits for the services to become ready; and
 - opens `http://localhost:WEB_PORT` in Google Chrome, or the default browser when Chrome is unavailable.
+
+Use `Start-Sepehr-Panel.bat --docker` to explicitly use Docker on a computer that also contains the portable VM.
 
 Docker Desktop must be installed once on the computer. Normal launches and `docker compose down` preserve the local MySQL data. Never use `docker compose down -v` unless the database should be permanently removed.
 
