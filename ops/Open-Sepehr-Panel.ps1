@@ -2,10 +2,12 @@
 [CmdletBinding()]
 param(
     [string]$VmName = "Sepehr-Panel-Server",
-    [string]$RootPath = "D:\Hyper-V"
+    [string]$RootPath = "D:\Hyper-V",
+    [string]$RepairVmAddress = "192.168.253.2"
 )
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $deployScript = Join-Path $PSScriptRoot "Deploy-Sepehr-To-VM.ps1"
 $networkRepairScript = Join-Path $PSScriptRoot "Repair-Sepehr-VM-Network.ps1"
@@ -44,6 +46,10 @@ $webUrl = $null
 $sshReadySince = $null
 $networkRepairOffered = $false
 $networkWaitStarted = Get-Date
+$repairedAddress = $null
+if (Test-NetConnection -ComputerName $RepairVmAddress -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue) {
+    $repairedAddress = $RepairVmAddress
+}
 do {
     $adapter = Get-VMNetworkAdapter -VMName $VmName
     $ipAddress = $adapter.IPAddresses |
@@ -57,10 +63,16 @@ do {
             Select-Object -ExpandProperty IPAddress -First 1
     }
 
+    if (-not $ipAddress -and $repairedAddress) {
+        $repairedSshReady = Test-NetConnection -ComputerName $repairedAddress -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue
+        if ($repairedSshReady) { $ipAddress = $repairedAddress }
+    }
+
     if (-not $ipAddress -and -not $networkRepairOffered -and (Get-Date) -ge $networkWaitStarted.AddSeconds(90)) {
         $networkRepairOffered = $true
         Write-Host "`nThe VM has no IPv4 address. Starting the guarded network repair..." -ForegroundColor Yellow
-        & $networkRepairScript -VmName $VmName -RootPath $RootPath
+        & $networkRepairScript -VmName $VmName -RootPath $RootPath -VmPrivateAddress $RepairVmAddress
+        $repairedAddress = $RepairVmAddress
         $deadline = (Get-Date).AddMinutes(10)
         Start-Sleep -Seconds 5
         continue
