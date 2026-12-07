@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $deployScript = Join-Path $PSScriptRoot "Deploy-Sepehr-To-VM.ps1"
+$networkRepairScript = Join-Path $PSScriptRoot "Repair-Sepehr-VM-Network.ps1"
 $sshKey = Join-Path $env:USERPROFILE ".ssh\sepehr_panel_ed25519"
 $localVersion = (& git.exe -C $repoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
 if ($localVersion) { $localVersion = $localVersion.Trim() }
@@ -41,6 +42,8 @@ $deadline = (Get-Date).AddMinutes(10)
 $ipAddress = $null
 $webUrl = $null
 $sshReadySince = $null
+$networkRepairOffered = $false
+$networkWaitStarted = Get-Date
 do {
     $adapter = Get-VMNetworkAdapter -VMName $VmName
     $ipAddress = $adapter.IPAddresses |
@@ -52,6 +55,15 @@ do {
         $ipAddress = Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object { $_.LinkLayerAddress.ToUpperInvariant() -eq $formattedMac -and $_.State -ne 'Unreachable' } |
             Select-Object -ExpandProperty IPAddress -First 1
+    }
+
+    if (-not $ipAddress -and -not $networkRepairOffered -and (Get-Date) -ge $networkWaitStarted.AddSeconds(90)) {
+        $networkRepairOffered = $true
+        Write-Host "`nThe VM has no IPv4 address. Starting the guarded network repair..." -ForegroundColor Yellow
+        & $networkRepairScript -VmName $VmName -RootPath $RootPath
+        $deadline = (Get-Date).AddMinutes(10)
+        Start-Sleep -Seconds 5
+        continue
     }
 
     if ($ipAddress) {

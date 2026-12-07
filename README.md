@@ -34,7 +34,7 @@ For example, if the server address is `192.168.1.20` and `WEB_PORT=3000`, users 
 
 ### Portable Hyper-V VM
 
-The `ops` folder also contains the portable Hyper-V staging workflow used for this installation. After the VM has been built and deployed, use `Start-Sepehr-Portable.bat` for normal local starts. It starts `Sepehr-Panel-Server`, discovers its current address, waits for both the API and website, and opens the site.
+The `ops` folder also contains the portable Hyper-V staging workflow used for this installation. After the VM has been built and deployed, use `Start-Sepehr-Portable.bat` for normal local starts. It starts `Sepehr-Panel-Server`, discovers its current address, waits for both the API and website, and opens the site. If the imported VM cannot obtain an IPv4 address, the launcher offers a guarded `REPAIR` operation after 90 seconds. That operation updates only the VM's cloud-init configuration disk, gives the VM a private static address behind Windows NAT, enables team access through `http://SERVER-COMPUTER-NAME:3000`, and leaves the Ubuntu/application disk and physical drives unchanged.
 
 The builder and deployment scripts are administrative/setup tools, not daily launchers. The complete VM can later be exported from Hyper-V and imported on the final server; its virtual disk includes the persistent MySQL volume. After import, connect its network adapter to the server's external Hyper-V switch and assign or reserve a stable LAN address.
 
