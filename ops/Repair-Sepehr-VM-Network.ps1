@@ -17,6 +17,16 @@ if (-not $vmAdapter.SwitchName) { throw "The VM network adapter is not connected
 
 $hostAdapterName = "vEthernet ($($vmAdapter.SwitchName))"
 $hostAdapter = Get-NetAdapter -Name $hostAdapterName -ErrorAction Stop
+$sshPrivateKey = Join-Path $env:USERPROFILE ".ssh\sepehr_panel_ed25519"
+$sshPublicKeyPath = "$sshPrivateKey.pub"
+if (-not (Test-Path -LiteralPath $sshPublicKeyPath)) {
+    if (-not (Test-Path -LiteralPath $sshPrivateKey)) { throw "The Sepehr Panel SSH key was not found." }
+    $generatedPublicKey = & ssh-keygen.exe -y -f $sshPrivateKey
+    if ($LASTEXITCODE -ne 0 -or -not $generatedPublicKey) { throw "The public SSH key could not be recovered." }
+    [IO.File]::WriteAllText($sshPublicKeyPath, (($generatedPublicKey | Select-Object -First 1).Trim() + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+}
+$sshPublicKey = (Get-Content -LiteralPath $sshPublicKeyPath -Raw).Trim()
+if (-not $sshPublicKey.StartsWith("ssh-")) { throw "The Sepehr Panel public SSH key is invalid." }
 $seedDrive = Get-VMHardDiskDrive -VMName $VmName |
     Where-Object { $_.Path -and (Split-Path -Leaf $_.Path) -like "*-cidata.vhdx" } |
     Select-Object -First 1
@@ -98,7 +108,7 @@ try {
     }
     $seedRoot = "$($partition.DriveLetter):\"
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    foreach ($name in @("network-config", "meta-data")) {
+    foreach ($name in @("network-config", "meta-data", "user-data")) {
         $path = Join-Path $seedRoot $name
         if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination "$path.backup-$stamp" -Force }
     }
@@ -124,9 +134,37 @@ $dnsYaml
 instance-id: sepehr-panel-network-repair-$stamp
 local-hostname: sepehr-panel
 "@
+    $userData = @"
+#cloud-config
+preserve_hostname: false
+ssh_deletekeys: false
+ssh_pwauth: false
+users:
+  - default
+  - name: sepehradmin
+    gecos: Sepehr Panel Administrator
+    groups: [adm, sudo]
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - $sshPublicKey
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-sepehr-panel.conf
+    owner: root:root
+    permissions: '0644'
+    content: |
+      PubkeyAuthentication yes
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+runcmd:
+  - [systemctl, enable, ssh]
+  - [systemctl, restart, ssh]
+"@
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [IO.File]::WriteAllText((Join-Path $seedRoot "network-config"), $networkConfig, $utf8NoBom)
     [IO.File]::WriteAllText((Join-Path $seedRoot "meta-data"), $metaData, $utf8NoBom)
+    [IO.File]::WriteAllText((Join-Path $seedRoot "user-data"), $userData, $utf8NoBom)
 } finally {
     if ($mountedSeed) { Dismount-VHD -Path $seedDrive.Path -ErrorAction SilentlyContinue }
 }
@@ -144,14 +182,14 @@ Write-Host "Starting the repaired VM..." -ForegroundColor Cyan
 Start-VM -Name $VmName | Out-Null
 
 $sshReady = $false
-for ($attempt = 1; $attempt -le 60; $attempt++) {
+for ($attempt = 1; $attempt -le 120; $attempt++) {
     if (Test-NetConnection -ComputerName $VmPrivateAddress -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue) {
         $sshReady = $true
         break
     }
     Start-Sleep -Seconds 5
 }
-if (-not $sshReady) { throw "The VM was assigned $VmPrivateAddress, but SSH did not become ready within five minutes." }
+if (-not $sshReady) { throw "The VM was assigned $VmPrivateAddress, but SSH did not become ready within ten minutes." }
 
 Write-Host "VM networking and SSH are ready at $VmPrivateAddress." -ForegroundColor Green
 Write-Host "After deployment, team access will be: http://$env:COMPUTERNAME`:3000" -ForegroundColor Green
