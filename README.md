@@ -1,6 +1,28 @@
 # Sepehr Panel
 
-## One-click Windows startup
+## Shared Windows server (recommended)
+
+For one Sepehr Panel installation shared by every Windows account and every team member, sign in once with the server's administrator account and run:
+
+```powershell
+git pull --ff-only origin main
+.\Install-Sepehr-Panel-Server.bat
+```
+
+This is the only setup action that requires administrator permission. It configures the Hyper-V VM, deploys the application, registers a machine-startup task running as Windows `SYSTEM`, enables the VM and application to start after a reboot, creates the local/LAN port forwarding and firewall rule, and adds a shared desktop and sign-in shortcut.
+
+After installation:
+
+- every Windows user opens `Open-Sepehr-Panel.bat`, the shared **Sepehr Panel** desktop shortcut, or simply signs in and waits for the browser to open;
+- ordinary users are not prompted for an administrator password, Docker, SSH, Hyper-V, or database configuration;
+- local users open `http://localhost:3000`, while LAN users open `http://SERVER-COMPUTER-NAME:3000`;
+- all application accounts use the same API and MySQL database while preserving their own roles, ownership, and activity history;
+- signing out does not stop the server, and restarting or shutting down Windows does not delete database data;
+- the database remains in the persistent VM disk and Docker volume. Never delete the VM disk or run `docker compose down -v` unless permanent data deletion is intended.
+
+`Start-Sepehr-Portable.bat`, the VM builder, repair scripts, and deployment scripts are administrator/setup tools. Team members should not run them. If a normal user runs the older `Start-Sepehr-Panel.bat` after machine installation, it automatically routes to the non-administrative website launcher.
+
+## Standalone Docker startup
 
 Windows users can double-click `Start-Sepehr-Panel.bat` in the project folder. The launcher:
 
@@ -20,7 +42,7 @@ Use `Start-Sepehr-Panel.bat --docker` to explicitly use Docker on a computer tha
 
 Docker Desktop must be installed once on the computer. Normal launches and `docker compose down` preserve the local MySQL data. Never use `docker compose down -v` unless the database should be permanently removed.
 
-### Use one installation with the whole team
+### Use one standalone Docker installation with the whole team
 
 Install and start Sepehr Panel on **one always-on Windows computer**. Other users do not need to clone the repository or run Docker. They open:
 
@@ -30,11 +52,11 @@ http://SERVER-IP:WEB_PORT
 
 For example, if the server address is `192.168.1.20` and `WEB_PORT=3000`, users open `http://192.168.1.20:3000`. Allow the selected web port through Windows Firewall and reserve the server address in the router/DHCP server so it does not change. All users then share the same API and persistent MySQL database while retaining their own accounts, roles, ownership, and activity history.
 
-`Start-Sepehr-Panel.bat` is the normal Docker launcher. Run it on the server computer; it pulls published images, preserves its private `.env`, preserves the database volume, and opens the local site. Do not copy `.env` or database snapshots into Git.
+`Start-Sepehr-Panel.bat --docker` is the standalone Docker launcher. Run it on the server computer; it pulls published images, preserves its private `.env`, preserves the database volume, and opens the local site. Do not copy `.env` or database snapshots into Git.
 
 ### Portable Hyper-V VM
 
-The `ops` folder also contains the portable Hyper-V staging workflow used for this installation. After the VM has been built and deployed, use `Start-Sepehr-Portable.bat` for normal local starts. It starts `Sepehr-Panel-Server`, discovers its current address, waits for both the API and website, and opens the site. If the imported VM cannot obtain an IPv4 address, the launcher offers a guarded `REPAIR` operation after 90 seconds. That operation updates only the VM's cloud-init configuration disk, gives the VM a private static address behind Windows NAT, enables team access through `http://SERVER-COMPUTER-NAME:3000`, and leaves the Ubuntu/application disk and physical drives unchanged.
+The `ops` folder also contains the portable Hyper-V staging workflow used for this installation. During administrator setup, `Start-Sepehr-Portable.bat` starts `Sepehr-Panel-Server`, discovers its current address, waits for both the API and website, and opens the site. If the imported VM cannot obtain an IPv4 address, the launcher offers a guarded `REPAIR` operation after 90 seconds. That operation updates only the VM's cloud-init configuration disk, gives the VM a private static address behind Windows NAT, enables team access through `http://SERVER-COMPUTER-NAME:3000`, and leaves the Ubuntu/application disk and physical drives unchanged.
 
 The builder and deployment scripts are administrative/setup tools, not daily launchers. The complete VM can later be exported from Hyper-V and imported on the final server; its virtual disk includes the persistent MySQL volume. After import, connect its network adapter to the server's external Hyper-V switch and assign or reserve a stable LAN address.
 

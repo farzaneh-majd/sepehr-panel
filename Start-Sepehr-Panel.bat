@@ -37,6 +37,17 @@ for %%A in (%*) do (
     if /I "%%~A"=="--docker" set "FORCE_DOCKER=1"
 )
 
+rem After the one-time machine installation, ordinary Windows users must
+rem never be asked to administer Hyper-V, Docker, SSH, or the database.
+rem The SYSTEM startup task owns the server; this launcher only opens it.
+if exist "%ProgramData%\SepehrPanel\installation.json" (
+    net session >nul 2>&1
+    if errorlevel 1 (
+        call "%SEPEHR_PROJECT_DIR%Open-Sepehr-Panel.bat"
+        exit /b %ERRORLEVEL%
+    )
+)
+
 echo.
 echo ============================================================
 echo                 Starting Sepehr Panel

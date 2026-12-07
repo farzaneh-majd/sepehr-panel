@@ -130,6 +130,13 @@ cd /opt/sepehr-panel
 
 if [ ! -f .env ]; then
   cp .env.example .env
+  mysql_password="$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
+  mysql_root_password="$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
+  jwt_key="$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
+  sed -i "s|^MYSQL_PASSWORD=.*$|MYSQL_PASSWORD=$mysql_password|" .env
+  sed -i "s|^MYSQL_ROOT_PASSWORD=.*$|MYSQL_ROOT_PASSWORD=$mysql_root_password|" .env
+  sed -i "s|^JWT_KEY=.*$|JWT_KEY=$jwt_key|" .env
+  sed -i 's|^SEED_TEAM_PASSWORD=.*$|SEED_TEAM_PASSWORD=123456789|' .env
 fi
 sed -i 's|^WEB_ORIGIN=.*$|WEB_ORIGIN=http://__VM_IP__:3000|' .env
 sed -i 's|^WEB_PORT=.*$|WEB_PORT=3000|' .env
@@ -144,6 +151,28 @@ sudo usermod -aG docker sepehradmin
 
 echo '==> Building and starting Sepehr Panel'
 sudo docker compose up -d --build
+
+echo '==> Installing the boot-time application service'
+sudo tee /etc/systemd/system/sepehr-panel.service >/dev/null <<'SEPEHR_SERVICE'
+[Unit]
+Description=Sepehr Panel Docker application
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/sepehr-panel
+ExecStart=/usr/bin/docker compose up -d
+ExecStop=/usr/bin/docker compose stop
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target
+SEPEHR_SERVICE
+sudo systemctl daemon-reload
+sudo systemctl enable sepehr-panel.service
 
 echo '==> Waiting for the API and website'
 ready=0

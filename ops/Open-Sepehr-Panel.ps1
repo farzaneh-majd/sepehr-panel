@@ -34,6 +34,22 @@ function Get-DeployedVersion([string]$Address) {
     return $null
 }
 
+function Test-SepehrSsh([string]$Address) {
+    if (-not (Test-Path -LiteralPath $sshKey)) { return $false }
+    try {
+        $probe = & ssh.exe -i $sshKey `
+            -o BatchMode=yes `
+            -o StrictHostKeyChecking=no `
+            -o UserKnownHostsFile=NUL `
+            -o ConnectTimeout=5 `
+            "sepehradmin@$Address" `
+            "echo SEPEHR_SSH_READY" 2>$null
+        return ($LASTEXITCODE -eq 0 -and $probe -contains "SEPEHR_SSH_READY")
+    } catch {
+        return $false
+    }
+}
+
 Write-Host "Starting Sepehr Panel..." -ForegroundColor Cyan
 $vm = Get-VM -Name $VmName -ErrorAction Stop
 if ($vm.State -ne "Running") {
@@ -100,7 +116,19 @@ do {
             throw "The application update did not become healthy. Review the newest deployment log in $RootPath\Logs."
         }
 
-        $sshReady = Test-NetConnection -ComputerName $ipAddress -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue
+        $sshReady = Test-SepehrSsh -Address $ipAddress
+        if (-not $sshReady -and -not $networkRepairOffered -and (Get-Date) -ge $networkWaitStarted.AddSeconds(90)) {
+            $networkRepairOffered = $true
+            Write-Host "`nThe VM network is reachable, but its administrator SSH login is unavailable." -ForegroundColor Yellow
+            Write-Host "Starting the guarded network and SSH recovery..." -ForegroundColor Yellow
+            & $networkRepairScript -VmName $VmName -RootPath $RootPath -VmPrivateAddress $RepairVmAddress
+            $repairedAddress = $RepairVmAddress
+            $ipAddress = $RepairVmAddress
+            $sshReadySince = $null
+            $deadline = (Get-Date).AddMinutes(10)
+            Start-Sleep -Seconds 5
+            continue
+        }
         if ($sshReady) {
             if (-not $sshReadySince) { $sshReadySince = Get-Date }
             if ((Get-Date) -ge $sshReadySince.AddSeconds(30)) {
