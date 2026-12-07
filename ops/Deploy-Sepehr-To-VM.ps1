@@ -42,7 +42,7 @@ function Invoke-Ssh([string]$Command) {
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = "ssh.exe"
     $escapedKey = $sshKey.Replace('"', '\"')
-    $startInfo.Arguments = "-i `"$escapedKey`" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 sepehradmin@$VmIp bash -s"
+    $startInfo.Arguments = "-i `"$escapedKey`" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=20 sepehradmin@$VmIp bash -s"
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardInput = $true
     $process = New-Object System.Diagnostics.Process
@@ -53,6 +53,24 @@ function Invoke-Ssh([string]$Command) {
     $process.StandardInput.Close()
     $process.WaitForExit()
     if ($process.ExitCode -ne 0) { throw "Remote command failed with SSH exit code $($process.ExitCode)." }
+}
+
+function Wait-SepehrGuestReady {
+    $guestDeadline = (Get-Date).AddMinutes(10)
+    $attempt = 0
+    do {
+        $attempt++
+        try {
+            Invoke-Ssh "timeout 120s cloud-init status --wait >/dev/null 2>&1 || true; test -f /var/lib/cloud/instance/boot-finished; echo SSH_STABLE; hostname; df -h /"
+            Write-Host "Ubuntu cloud-init and SSH are stable." -ForegroundColor Green
+            return
+        } catch {
+            Write-Host "Ubuntu is still completing first-boot initialization (attempt $attempt). Retrying..." -ForegroundColor Yellow
+            Start-Sleep -Seconds 10
+        }
+    } while ((Get-Date) -lt $guestDeadline)
+
+    throw "Ubuntu SSH did not remain stable within ten minutes."
 }
 
 Write-Step "Locating the running Ubuntu VM"
@@ -80,7 +98,7 @@ if (-not (Test-Path -LiteralPath $sshKey)) { throw "SSH key not found: $sshKey" 
 if (-not (Test-NetConnection -ComputerName $VmIp -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
     throw "SSH is not reachable at ${VmIp}:22."
 }
-Invoke-Ssh "echo SSH_OK; hostname; cloud-init status --wait; df -h /"
+Wait-SepehrGuestReady
 
 Write-Step "Packaging the current Sepehr Panel working tree"
 if (Test-Path -LiteralPath $archivePath) { Remove-Item -LiteralPath $archivePath -Force }
@@ -97,7 +115,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $archivePath)) {
 }
 
 Write-Step "Copying the application into Ubuntu"
-& scp.exe -i $sshKey -o BatchMode=yes -o StrictHostKeyChecking=accept-new $archivePath "sepehradmin@${VmIp}:$remoteArchive"
+& scp.exe -i $sshKey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ConnectTimeout=30 $archivePath "sepehradmin@${VmIp}:$remoteArchive"
 if ($LASTEXITCODE -ne 0) { throw "Copying the application archive failed." }
 
 $remoteScript = @'
